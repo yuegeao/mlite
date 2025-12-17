@@ -1,0 +1,170 @@
+package main
+
+import (
+	"syscall"
+)
+
+var (
+	user32                  = syscall.NewLazyDLL("user32.dll")
+	kernel32                = syscall.NewLazyDLL("kernel32.dll")
+	shell32                 = syscall.NewLazyDLL("shell32.dll")
+	procSetWindowsHookEx    = user32.NewProc("SetWindowsHookExW")
+	procCallNextHookEx      = user32.NewProc("CallNextHookEx")
+	procSetProcessDPIAware  = user32.NewProc("SetProcessDPIAware")
+	procUnhookWindowsHookEx = user32.NewProc("UnhookWindowsHookEx")
+	procGetMessage          = user32.NewProc("GetMessageW")
+	procTranslateMessage    = user32.NewProc("TranslateMessage")
+	procDispatchMessage     = user32.NewProc("DispatchMessageW")
+	procGetCursorPos        = user32.NewProc("GetCursorPos")
+	procSetCursorPos        = user32.NewProc("SetCursorPos")
+	procMouseEvent          = user32.NewProc("mouse_event")
+	procEnumDisplayMonitors = user32.NewProc("EnumDisplayMonitors")
+	procGetMonitorInfo      = user32.NewProc("GetMonitorInfoW")
+	procShell_NotifyIcon    = shell32.NewProc("Shell_NotifyIconW")
+	procExtractIcon         = shell32.NewProc("ExtractIconW")
+	procGetModuleHandle     = kernel32.NewProc("GetModuleHandleW")
+	procCreateWindowEx      = user32.NewProc("CreateWindowExW")
+	procDefWindowProc       = user32.NewProc("DefWindowProcW")
+	procRegisterClassEx     = user32.NewProc("RegisterClassExW")
+	// procDestroyIcon          = user32.NewProc("DestroyIcon")
+	procPostQuitMessage     = user32.NewProc("PostQuitMessage")
+	procPostMessage         = user32.NewProc("PostMessageW")
+	procCreatePopupMenu     = user32.NewProc("CreatePopupMenu")
+	procAppendMenu          = user32.NewProc("AppendMenuW")
+	procTrackPopupMenu      = user32.NewProc("TrackPopupMenu")
+	procDestroyMenu         = user32.NewProc("DestroyMenu")
+	procSetForegroundWindow = user32.NewProc("SetForegroundWindow")
+	// procLoadCursor           = user32.NewProc("LoadCursorW")
+	procSetSystemCursor      = user32.NewProc("SetSystemCursor")
+	procCopyIcon             = user32.NewProc("CopyIcon")
+	procLoadCursorFromFile   = user32.NewProc("LoadCursorFromFileW")
+	procSystemParametersInfo = user32.NewProc("SystemParametersInfoW")
+)
+
+const (
+	WH_KEYBOARD_LL = 13
+	WM_KEYDOWN     = 0x0100
+	WM_KEYUP       = 0x0101
+	WM_SYSKEYDOWN  = 0x0104
+	WM_SYSKEYUP    = 0x0105
+	WM_COMMAND     = 0x0111
+	WM_RBUTTONUP   = 0x0205
+	WM_LBUTTONUP   = 0x0202
+
+	WM_USER        = 0x0400
+	WM_TRAYICON    = WM_USER + 1
+	WM_CONTEXTMENU = 0x007B
+	WM_NULL        = 0x0000
+
+	// Menu / Tray
+	MF_STRING       = 0x0000
+	MF_SEPARATOR    = 0x0800
+	TPM_BOTTOMALIGN = 0x0020
+	TPM_LEFTALIGN   = 0x0000
+	TPM_RIGHTBUTTON = 0x0002
+
+	NIM_ADD    = 0x00000000
+	NIM_MODIFY = 0x00000001
+	NIM_DELETE = 0x00000002
+
+	NIF_MESSAGE = 0x00000001
+	NIF_ICON    = 0x00000002
+	NIF_TIP     = 0x00000004
+
+	// Mouse events（新增）
+	MOUSEEVENTF_MOVE       = 0x0001
+	MOUSEEVENTF_LEFTDOWN   = 0x0002
+	MOUSEEVENTF_LEFTUP     = 0x0004
+	MOUSEEVENTF_RIGHTDOWN  = 0x0008
+	MOUSEEVENTF_RIGHTUP    = 0x0010
+	MOUSEEVENTF_MIDDLEDOWN = 0x0020
+	MOUSEEVENTF_MIDDLEUP   = 0x0040
+	MOUSEEVENTF_WHEEL      = 0x0800
+	MOUSEEVENTF_HWHEEL     = 0x01000
+
+	// Cursor IDs
+	IDC_ARROW  = 32512
+	IDC_CROSS  = 32515
+	IDC_HAND   = 32649
+	OCR_NORMAL = 32512
+
+	// 常用 OCR
+	OCR_IBEAM       = 32513
+	OCR_WAIT        = 32514
+	OCR_CROSS       = 32515
+	OCR_UP          = 32516
+	OCR_SIZE        = 32640
+	OCR_ICON        = 32641
+	OCR_SIZENWSE    = 32642
+	OCR_SIZENESW    = 32643
+	OCR_SIZEWE      = 32644
+	OCR_SIZENS      = 32645
+	OCR_SIZEALL     = 32646
+	OCR_HAND        = 32649
+	OCR_APPSTARTING = 32650
+	OCR_HELP        = 32651
+
+	// Menu IDs
+	ID_TOGGLE = 1001
+	ID_EXIT   = 1002
+
+	// SystemParametersInfo
+	SPI_SETCURSORS = 0x0057
+)
+
+type POINT struct {
+	X, Y int32
+}
+
+type RECT struct {
+	Left, Top, Right, Bottom int32
+}
+
+type MONITORINFO struct {
+	CbSize    uint32
+	RcMonitor RECT
+	RcWork    RECT
+	DwFlags   uint32
+}
+
+type KBDLLHOOKSTRUCT struct {
+	VkCode      uint32
+	ScanCode    uint32
+	Flags       uint32
+	Time        uint32
+	DwExtraInfo uintptr
+}
+
+type MSG struct {
+	Hwnd    uintptr
+	Message uint32
+	WParam  uintptr
+	LParam  uintptr
+	Time    uint32
+	Pt      POINT
+}
+
+type NOTIFYICONDATA struct {
+	CbSize           uint32
+	HWnd             uintptr
+	UID              uint32
+	UFlags           uint32
+	UCallbackMessage uint32
+	HIcon            uintptr
+	SzTip            [128]uint16
+}
+
+type WNDCLASSEX struct {
+	CbSize        uint32
+	Style         uint32
+	LpfnWndProc   uintptr
+	CbClsExtra    int32
+	CbWndExtra    int32
+	HInstance     uintptr
+	HIcon         uintptr
+	HCursor       uintptr
+	HbrBackground uintptr
+	LpszMenuName  *uint16
+	LpszClassName *uint16
+	HIconSm       uintptr
+}

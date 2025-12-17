@@ -1,0 +1,28 @@
+{
+  "keys": {
+    "enable": "e",
+    "quit": "q",
+    "up": "i",
+    "down": "k",
+    "left": "j",
+    "right": "l",
+    "leftClick": "f",
+    "rightClick": "d",
+    "middleClick": "rshift",
+    "wheelUp": "comma",
+    "wheelDown": "m",
+    "wheelLeft": "n",
+    "wheelRight": "period",
+    "slowModifier": "lshift",
+    "fastModifier": "v",
+    "screenSelect": "c",
+    "toggleLeft": "h"
+  },
+  "speed": {
+    "normalVelocity": 1800,
+    "slowVelocity": 400,
+    "fastVelocity": 4000,
+    "wheelSpeed": 1200
+  },
+  "curorStylePath": "./assets/Mocha-Pink"
+}
