@@ -5,6 +5,8 @@ import (
 	"os/signal"
 	"syscall"
 	"unsafe"
+
+	"github.com/getlantern/systray"
 )
 
 // ...existing code...
@@ -33,7 +35,6 @@ func keyboardProcInternal(nCode int, wParam uintptr, lParam unsafe.Pointer) uint
 }
 
 func main() {
-
 	if procSetProcessDPIAware != nil {
 		procSetProcessDPIAware.Call()
 	}
@@ -41,11 +42,12 @@ func main() {
 
 	mouseController = NewMouseController()
 
-	mouseController.initTrayIcon()
+	// 启动鼠标控制器
 	go mouseController.Start()
 
-	hookProc := syscall.NewCallback(func(nCode int, wParam uintptr, lParam uintptr) uintptr {
-		return keyboardProcInternal(nCode, wParam, unsafe.Pointer(lParam))
+	// 设置键盘钩子
+	hookProc := syscall.NewCallback(func(nCode int, wParam uintptr, lParam unsafe.Pointer) uintptr {
+		return keyboardProcInternal(nCode, wParam, lParam)
 	})
 
 	var err error
@@ -55,6 +57,7 @@ func main() {
 		return
 	}
 
+	// 处理系统信号
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 
@@ -62,19 +65,12 @@ func main() {
 		<-sigCh
 		mouseController.cleanup()
 		procUnhookWindowsHookEx.Call(keyboardHook)
-		os.Exit(0)
+		systray.Quit()
 	}()
 
-	var msg MSG
-	for {
-		ret, _, _ := procGetMessage.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0)
-		if ret == 0 {
-			break
-		}
-		procTranslateMessage.Call(uintptr(unsafe.Pointer(&msg)))
-		procDispatchMessage.Call(uintptr(unsafe.Pointer(&msg)))
-	}
-
-	mouseController.cleanup()
-	procUnhookWindowsHookEx.Call(keyboardHook)
+	// 使用 systray 库运行托盘图标（会接管消息循环）
+	systray.Run(onSystrayReady, func() {
+		mouseController.cleanup()
+		procUnhookWindowsHookEx.Call(keyboardHook)
+	})
 }

@@ -38,10 +38,6 @@ type MouseController struct {
 
 	monitors []RECT
 	stopCh   chan struct{}
-
-	trayIconEnabled  uintptr
-	trayIconDisabled uintptr
-	trayData         NOTIFYICONDATA
 }
 
 func NewMouseController() *MouseController {
@@ -449,32 +445,32 @@ func (mc *MouseController) Stop() {
 
 func (mc *MouseController) setCursorEnabled() {
 	exeDir := filepath.Dir(os.Args[0])
-	purpleDir := config.CurorStylePath
-	if purpleDir == "" {
-		purpleDir = filepath.Join(exeDir, "Purple")
-	} else if !filepath.IsAbs(purpleDir) {
-		purpleDir = filepath.Join(exeDir, purpleDir)
+	cursorDir := config.CurorStylePath
+	if cursorDir == "" {
+		cursorDir = filepath.Join(exeDir, "assets", "Normal")
+	} else if !filepath.IsAbs(cursorDir) {
+		cursorDir = filepath.Join(exeDir, cursorDir)
 	}
 
+	// Normal 目录下的高分辨率光标映射
 	mapFiles := map[string]uintptr{
-		"Arrow.cur":       uintptr(IDC_ARROW),
-		"IBeam.cur":       uintptr(OCR_IBEAM),
-		"Wait.ani":        uintptr(OCR_WAIT),
-		"Cross.cur":       uintptr(OCR_CROSS),
-		"UpArrow.cur":     uintptr(OCR_UP),
-		"SizeAll.cur":     uintptr(OCR_SIZEALL),
-		"SizeNESW.cur":    uintptr(OCR_SIZENESW),
-		"SizeNWSE.cur":    uintptr(OCR_SIZENWSE),
-		"SizeWE.cur":      uintptr(OCR_SIZEWE),
-		"SizeNS.cur":      uintptr(OCR_SIZENS),
-		"Hand.cur":        uintptr(OCR_HAND),
-		"Hand1.cur":       uintptr(OCR_HAND),
-		"Help.cur":        uintptr(OCR_HELP),
-		"AppStarting.ani": uintptr(OCR_APPSTARTING),
+		"Normal.cur":            uintptr(OCR_NORMAL),      // 箭头
+		"Text.cur":              uintptr(OCR_IBEAM),       // 文本光标
+		"Busy.ani":              uintptr(OCR_WAIT),        // 等待
+		"Precision.cur":         uintptr(OCR_CROSS),       // 十字/精确选择
+		"Move.cur":              uintptr(OCR_SIZEALL),     // 移动
+		"Diagonal Resize 1.cur": uintptr(OCR_SIZENWSE),    // 对角线调整 \
+		"Diagonal Resize 2.cur": uintptr(OCR_SIZENESW),    // 对角线调整 /
+		"Horizontal Resize.cur": uintptr(OCR_SIZEWE),      // 水平调整
+		"Vertical Resize.cur":   uintptr(OCR_SIZENS),      // 垂直调整
+		"Link.cur":              uintptr(OCR_HAND),        // 手形/链接
+		"Help.cur":              uintptr(OCR_HELP),        // 帮助
+		"Working.ani":           uintptr(OCR_APPSTARTING), // 后台工作中
+		"Unavailable.cur":       uintptr(OCR_NO),          // 禁止
 	}
 
 	for fname, target := range mapFiles {
-		curPath := filepath.Join(purpleDir, fname)
+		curPath := filepath.Join(cursorDir, fname)
 		if ptr, err := syscall.UTF16PtrFromString(curPath); err == nil {
 			hcur, _, _ := procLoadCursorFromFile.Call(uintptr(unsafe.Pointer(ptr)))
 			if hcur != 0 {

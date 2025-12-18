@@ -70,6 +70,20 @@ const (
 	NIF_MESSAGE = 0x00000001
 	NIF_ICON    = 0x00000002
 	NIF_TIP     = 0x00000004
+	NIF_INFO    = 0x00000010
+	NIF_GUID    = 0x00000020
+	NIF_SHOWTIP = 0x00000080
+
+	// Shell_NotifyIcon version
+	NOTIFYICON_VERSION   = 3
+	NOTIFYICON_VERSION_4 = 4
+	NIM_SETVERSION       = 0x00000004
+
+	// Tray notification messages (Windows 11)
+	NIN_SELECT          = 0x0400
+	NIN_KEYSELECT       = 0x0401
+	NINF_KEY            = 0x0001
+	WM_CONTEXTMENU_TRAY = 0x007B
 
 	// Mouse events（新增）
 	MOUSEEVENTF_MOVE       = 0x0001
@@ -93,6 +107,7 @@ const (
 	OCR_WAIT        = 32514
 	OCR_CROSS       = 32515
 	OCR_UP          = 32516
+	OCR_NO          = 32648
 	OCR_SIZE        = 32640
 	OCR_ICON        = 32641
 	OCR_SIZENWSE    = 32642
@@ -152,6 +167,14 @@ type NOTIFYICONDATA struct {
 	UCallbackMessage uint32
 	HIcon            uintptr
 	SzTip            [128]uint16
+	DwState          uint32
+	DwStateMask      uint32
+	SzInfo           [256]uint16
+	UVersion         uint32 // NOTIFYICON_VERSION_4 for Windows 11
+	SzInfoTitle      [64]uint16
+	DwInfoFlags      uint32
+	GuidItem         [16]byte
+	HBalloonIcon     uintptr
 }
 
 type WNDCLASSEX struct {
