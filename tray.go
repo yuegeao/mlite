@@ -96,9 +96,6 @@ func onSystrayReady() {
 	}()
 }
 
-func onSystrayExit() {
-	// 清理工作
-}
 
 func updateSystrayState() {
 	if mouseController.enabled {
@@ -110,10 +107,6 @@ func updateSystrayState() {
 		systray.SetTooltip("MouseMaster Lite - 已禁用")
 		mToggle.SetTitle("启用 (&E)")
 	}
-}
-
-func (mc *MouseController) initTrayIcon() {
-	// 由 systray.Run 在 main 中启动，这里不需要做什么
 }
 
 func (mc *MouseController) updateTrayIcon() {

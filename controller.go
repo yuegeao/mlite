@@ -88,12 +88,6 @@ func (mc *MouseController) setMousePos(x, y int32) {
 	procSetCursorPos.Call(uintptr(x), uintptr(y))
 }
 
-func (mc *MouseController) mouseClick(down, up uint32) {
-	procMouseEvent.Call(uintptr(down), 0, 0, 0, 0)
-	time.Sleep(10 * time.Millisecond)
-	procMouseEvent.Call(uintptr(up), 0, 0, 0, 0)
-}
-
 func (mc *MouseController) mouseDown(flag uint32) {
 	procMouseEvent.Call(uintptr(flag), 0, 0, 0, 0)
 }
@@ -318,6 +312,17 @@ func (mc *MouseController) HandleKeyDown(vkCode uint32) bool {
 		mc.mouseDown(MOUSEEVENTF_MIDDLEDOWN)
 		return true
 	}
+
+	if vkCode == keyClickAndQuit {
+		mc.mouseDown(MOUSEEVENTF_LEFTDOWN)
+		mc.mouseUp(MOUSEEVENTF_LEFTUP)
+		mc.enabled = false
+		mc.reset()
+		mc.restoreCursor()
+		mc.updateTrayIcon()
+		return true
+	}
+
 	if vkCode == keyToggleLeft {
 		if mc.leftToggled {
 			mc.mouseUp(MOUSEEVENTF_LEFTUP)

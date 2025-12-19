@@ -16,7 +16,8 @@
     "slowModifier": "lshift",
     "fastModifier": "v",
     "screenSelect": "c",
-    "toggleLeft": "h"
+    "toggleLeft": "h",
+    "clickAndQuit": "semicolon"
   },
   "speed": {
     "normalVelocity": 1800,

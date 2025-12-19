@@ -31,6 +31,7 @@ type KeyConfig struct {
     FastModifier string `json:"fastModifier"`
     ScreenSelect string `json:"screenSelect"`
     ToggleLeft   string `json:"toggleLeft"`
+    ClickAndQuit string `json:"clickAndQuit"`
 }
 
 type SpeedConfig struct {
@@ -75,17 +76,18 @@ var (
     keyDown         uint32 = 0x4B // K
     keyLeft         uint32 = 0x4A // J
     keyRight        uint32 = 0x4C // L
-    keyLeftClick    uint32 = 0xBA // ;
-    keyRightClick   uint32 = 0xDE // '
+    keyLeftClick    uint32 = 0x46 // F
+    keyRightClick   uint32 = 0x44 // D
     keyMiddleClick  uint32 = 0xA1 // RShift
     keyWheelUp      uint32 = 0xBC // ,
-    keyWheelDown    uint32 = 0x4D // M
+    keyWheelDown    uint32 = 0x4E // N
     keyWheelLeft    uint32 = 0x55 // U
-    keyWheelRight   uint32 = 0x4F // O
+    keyWheelRight   uint32 = 0xBE // .
     keySlowModifier uint32 = 0xA0 // LShift
     keyFastModifier uint32 = 0x56 // V
     keyScreenSelect uint32 = 0x43 // C
-    keyToggleLeft   uint32 = 0x4E // N
+    keyToggleLeft   uint32 = 0x48 // H
+    keyClickAndQuit uint32 = 0xBA // ;
 )
 
 func loadConfig() {
@@ -128,6 +130,7 @@ func loadConfig() {
     applyKeyConfig(config.Keys.FastModifier, &keyFastModifier)
     applyKeyConfig(config.Keys.ScreenSelect, &keyScreenSelect)
     applyKeyConfig(config.Keys.ToggleLeft, &keyToggleLeft)
+    applyKeyConfig(config.Keys.ClickAndQuit, &keyClickAndQuit)
 }
 
 func applyKeyConfig(name string, vk *uint32) {
