@@ -1,6 +1,9 @@
 package main
 
 import (
+	"os"
+    "os/exec"
+    "path/filepath"
 	"github.com/getlantern/systray"
 )
 
@@ -70,6 +73,7 @@ var iconDisabled = []byte{
 
 var mToggle *systray.MenuItem
 var mQuit *systray.MenuItem
+var mOpenConfig *systray.MenuItem  // 新增菜单项变量
 
 func onSystrayReady() {
 	// 设置初始图标（灰色圆点表示禁用）
@@ -78,6 +82,7 @@ func onSystrayReady() {
 	systray.SetTooltip("MouseMaster Lite - 已禁用")
 
 	mToggle = systray.AddMenuItem("启用 (&E)", "切换启用/禁用")
+	mOpenConfig = systray.AddMenuItem("打开热键配置文件", "打开config.json")  // 新增菜单项
 	systray.AddSeparator()
 	mQuit = systray.AddMenuItem("退出 (&X)", "退出程序")
 
@@ -87,6 +92,8 @@ func onSystrayReady() {
 			case <-mToggle.ClickedCh:
 				mouseController.toggleEnabled()
 				updateSystrayState()
+			case <-mOpenConfig.ClickedCh:  // 新增点击事件处理
+                openConfigFile()
 			case <-mQuit.ClickedCh:
 				mouseController.cleanup()
 				systray.Quit()
@@ -96,6 +103,15 @@ func onSystrayReady() {
 	}()
 }
 
+func openConfigFile() {
+    exe, err := os.Executable()
+    if err != nil {
+        return
+    }
+    dir := filepath.Dir(exe)
+    configPath := filepath.Join(dir, "config.json")
+    exec.Command("rundll32", "url.dll,FileProtocolHandler", configPath).Start()
+}
 
 func updateSystrayState() {
 	if mouseController.enabled {
