@@ -4,12 +4,36 @@ param(
 )
 
 Write-Host "Building $OutExe..."
-go build -ldflags "-H windowsgui" -o $OutExe
+go build -trimpath -ldflags '-s -w -H windowsgui' -o $OutExe
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Build failed"
     exit $LASTEXITCODE
 }
 
+# 从环境变量查找 UPX，优先使用 UPX_PATH，其次 UPX，然后再查找 PATH 中的 upx.exe
+$upxPath = $null
+if ($env:UPX_PATH -and (Test-Path $env:UPX_PATH)) {
+    $upxPath = $env:UPX_PATH
+} elseif ($env:UPX -and (Test-Path $env:UPX)) {
+    $upxPath = $env:UPX
+} else {
+    $cmd = Get-Command upx.exe -ErrorAction SilentlyContinue
+    if ($cmd) {
+        $upxPath = $cmd.Source
+    }
+}
+
+if ($upxPath) {
+    Write-Host "Compressing $OutExe with UPX at $upxPath ..."
+    & $upxPath --best --lzma $OutExe
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "UPX compression failed (exit code $LASTEXITCODE). Continuing without UPX."
+    } else {
+        Write-Host "UPX compression finished."
+    }
+} else {
+    Write-Warning "UPX not found in environment variables or PATH. Skipping compression."
+}
 $root = (Get-Location).Path
 $releasePath = Join-Path -Path $root -ChildPath $ReleaseDir
 

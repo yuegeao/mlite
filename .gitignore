@@ -1,4 +1,5 @@
-assets
 Release
+image
 *.exe
 *.zip
+*.ps1

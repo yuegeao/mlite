@@ -78,8 +78,8 @@ var mOpenConfig *systray.MenuItem  // 新增菜单项变量
 func onSystrayReady() {
 	// 设置初始图标（灰色圆点表示禁用）
 	systray.SetIcon(iconDisabled)
-	systray.SetTitle("MLite")
-	systray.SetTooltip("MouseMaster Lite - 已禁用")
+	systray.SetTitle("mlite")
+	systray.SetTooltip("mlite - 已禁用")
 
 	mToggle = systray.AddMenuItem("启用 (&E)", "切换启用/禁用")
 	mOpenConfig = systray.AddMenuItem("打开热键配置文件", "打开config.json")  // 新增菜单项
@@ -116,11 +116,11 @@ func openConfigFile() {
 func updateSystrayState() {
 	if mouseController.enabled {
 		systray.SetIcon(iconEnabled)
-		systray.SetTooltip("Mlite - 已启用")
+		systray.SetTooltip("mlite - 已启用")
 		mToggle.SetTitle("禁用 (&D)")
 	} else {
 		systray.SetIcon(iconDisabled)
-		systray.SetTooltip("Mlite - 已禁用")
+		systray.SetTooltip("mlite - 已禁用")
 		mToggle.SetTitle("启用 (&E)")
 	}
 }
