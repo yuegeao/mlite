@@ -100,11 +100,11 @@ func onSystrayReady() {
 func updateSystrayState() {
 	if mouseController.enabled {
 		systray.SetIcon(iconEnabled)
-		systray.SetTooltip("MouseMaster Lite - 已启用 ✓")
+		systray.SetTooltip("Mlite - 已启用")
 		mToggle.SetTitle("禁用 (&D)")
 	} else {
 		systray.SetIcon(iconDisabled)
-		systray.SetTooltip("MouseMaster Lite - 已禁用")
+		systray.SetTooltip("Mlite - 已禁用")
 		mToggle.SetTitle("启用 (&E)")
 	}
 }
