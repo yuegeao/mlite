@@ -1,10 +1,10 @@
 package main
 
 import (
-	"os"
-    "os/exec"
-    "path/filepath"
 	"github.com/getlantern/systray"
+	"os"
+	"os/exec"
+	"path/filepath"
 )
 
 // 16x16 简单图标 (绿色圆点 - 启用状态)
@@ -73,7 +73,8 @@ var iconDisabled = []byte{
 
 var mToggle *systray.MenuItem
 var mQuit *systray.MenuItem
-var mOpenConfig *systray.MenuItem  // 新增菜单项变量
+var mOpenConfig *systray.MenuItem
+var mReload *systray.MenuItem      // 重启并加载配置
 
 func onSystrayReady() {
 	// 设置初始图标（灰色圆点表示禁用）
@@ -82,7 +83,8 @@ func onSystrayReady() {
 	systray.SetTooltip("mlite - 已禁用")
 
 	mToggle = systray.AddMenuItem("启用 (&E)", "切换启用/禁用")
-	mOpenConfig = systray.AddMenuItem("打开热键配置文件", "打开config.json")  // 新增菜单项
+	mOpenConfig = systray.AddMenuItem("打开热键配置文件", "打开config.json")
+	mReload = systray.AddMenuItem("重启", "重新启动程序以加载最新config.json")
 	systray.AddSeparator()
 	mQuit = systray.AddMenuItem("退出 (&X)", "退出程序")
 
@@ -92,8 +94,10 @@ func onSystrayReady() {
 			case <-mToggle.ClickedCh:
 				mouseController.toggleEnabled()
 				updateSystrayState()
-			case <-mOpenConfig.ClickedCh:  // 新增点击事件处理
-                openConfigFile()
+			case <-mOpenConfig.ClickedCh: 
+				openConfigFile()
+			case <-mReload.ClickedCh: // 重启并加载配置
+				restartWithConfigReload()
 			case <-mQuit.ClickedCh:
 				mouseController.cleanup()
 				systray.Quit()
@@ -104,13 +108,30 @@ func onSystrayReady() {
 }
 
 func openConfigFile() {
-    exe, err := os.Executable()
-    if err != nil {
-        return
-    }
-    dir := filepath.Dir(exe)
-    configPath := filepath.Join(dir, "config.json")
-    exec.Command("rundll32", "url.dll,FileProtocolHandler", configPath).Start()
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	dir := filepath.Dir(exe)
+	configPath := filepath.Join(dir, "config.json")
+	exec.Command("rundll32", "url.dll,FileProtocolHandler", configPath).Start()
+}
+
+func restartWithConfigReload() {
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	// 启动新进程
+	cmd := exec.Command(exe)
+	cmd.Dir = filepath.Dir(exe)
+	if err := cmd.Start(); err != nil {
+		return
+	}
+	// 清理并退出当前进程
+	mouseController.cleanup()
+	systray.Quit()
+	os.Exit(0)
 }
 
 func updateSystrayState() {
