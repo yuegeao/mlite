@@ -30,6 +30,8 @@ type MouseController struct {
 
 	leftToggled bool
 	altPressed  bool
+	ctrlPressed bool
+	winPressed  bool
 
 	normalVelocity float64
 	slowVelocity   float64
@@ -38,6 +40,35 @@ type MouseController struct {
 
 	monitors []RECT
 	stopCh   chan struct{}
+}
+
+func isShortcutModifierKey(vkCode uint32) bool {
+	switch vkCode {
+	case VK_LALT, 0xA5, 0xA2, 0xA3, 0x5B, 0x5C:
+		return true
+	default:
+		return false
+	}
+}
+
+func (mc *MouseController) updateShortcutModifier(vkCode uint32, down bool) {
+	switch vkCode {
+	case VK_LALT, 0xA5:
+		mc.altPressed = down
+	case 0xA2, 0xA3:
+		mc.ctrlPressed = down
+	case 0x5B, 0x5C:
+		mc.winPressed = down
+	}
+}
+
+func (mc *MouseController) isControllerModifier(vkCode uint32) bool {
+	return vkCode == keySlowModifier || vkCode == keyFastModifier
+}
+
+func (mc *MouseController) shouldPassThroughShortcut(vkCode uint32) bool {
+	_ = vkCode
+	return mc.ctrlPressed || mc.winPressed || mc.altPressed
 }
 
 func NewMouseController() *MouseController {
@@ -226,10 +257,7 @@ func (mc *MouseController) HandleKeyDown(vkCode uint32) bool {
 	mc.mu.Lock()
 	defer mc.mu.Unlock()
 
-	if vkCode == VK_LALT {
-		mc.altPressed = true
-		return false
-	}
+	mc.updateShortcutModifier(vkCode, true)
 
 	if mc.altPressed && (vkCode == keyEnable || vkCode == VK_CAPSLOCK) {
 		if !mc.enabled {
@@ -246,6 +274,10 @@ func (mc *MouseController) HandleKeyDown(vkCode uint32) bool {
 	}
 
 	if !mc.enabled {
+		return false
+	}
+
+	if mc.shouldPassThroughShortcut(vkCode) {
 		return false
 	}
 
@@ -358,12 +390,14 @@ func (mc *MouseController) HandleKeyUp(vkCode uint32) bool {
 	mc.mu.Lock()
 	defer mc.mu.Unlock()
 
-	if vkCode == VK_LALT {
-		mc.altPressed = false
+	wasShortcutModifier := isShortcutModifierKey(vkCode)
+	mc.updateShortcutModifier(vkCode, false)
+
+	if !mc.enabled {
 		return false
 	}
 
-	if !mc.enabled {
+	if wasShortcutModifier || mc.shouldPassThroughShortcut(vkCode) {
 		return false
 	}
 
@@ -438,6 +472,9 @@ func (mc *MouseController) reset() {
 	mc.wheelLeft = false
 	mc.wheelRight = false
 	mc.screenSelectMode = false
+	mc.altPressed = false
+	mc.ctrlPressed = false
+	mc.winPressed = false
 	if mc.leftToggled {
 		mc.mouseUp(MOUSEEVENTF_LEFTUP)
 		mc.leftToggled = false
