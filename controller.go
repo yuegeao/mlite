@@ -13,6 +13,7 @@ type MouseController struct {
 	mu sync.Mutex
 
 	enabled          bool
+	locked           bool
 	screenSelectMode bool
 
 	movingUp    bool
@@ -28,10 +29,11 @@ type MouseController struct {
 	wheelLeft  bool
 	wheelRight bool
 
-	leftToggled bool
-	altPressed  bool
-	ctrlPressed bool
-	winPressed  bool
+	leftToggled  bool
+	rightToggled bool
+	altPressed   bool
+	ctrlPressed  bool
+	winPressed   bool
 
 	normalVelocity float64
 	slowVelocity   float64
@@ -259,6 +261,10 @@ func (mc *MouseController) HandleKeyDown(vkCode uint32) bool {
 
 	mc.updateShortcutModifier(vkCode, true)
 
+	if mc.locked {
+		return false
+	}
+
 	if mc.altPressed && (vkCode == keyEnable || vkCode == VK_CAPSLOCK) {
 		if !mc.enabled {
 			mc.enabled = true
@@ -362,6 +368,17 @@ func (mc *MouseController) HandleKeyDown(vkCode uint32) bool {
 		} else {
 			mc.mouseDown(MOUSEEVENTF_LEFTDOWN)
 			mc.leftToggled = true
+		}
+		return true
+	}
+
+	if vkCode == keyToggleRight {
+		if mc.rightToggled {
+			mc.mouseUp(MOUSEEVENTF_RIGHTUP)
+			mc.rightToggled = false
+		} else {
+			mc.mouseDown(MOUSEEVENTF_RIGHTDOWN)
+			mc.rightToggled = true
 		}
 		return true
 	}
@@ -479,6 +496,10 @@ func (mc *MouseController) reset() {
 		mc.mouseUp(MOUSEEVENTF_LEFTUP)
 		mc.leftToggled = false
 	}
+	if mc.rightToggled {
+		mc.mouseUp(MOUSEEVENTF_RIGHTUP)
+		mc.rightToggled = false
+	}
 }
 
 func (mc *MouseController) Stop() {
@@ -539,6 +560,11 @@ func (mc *MouseController) toggleEnabled() {
 	mc.mu.Lock()
 	defer mc.mu.Unlock()
 
+	if mc.locked {
+		mc.updateTrayIcon()
+		return
+	}
+
 	if mc.enabled {
 		mc.enabled = false
 		mc.reset()
@@ -546,6 +572,25 @@ func (mc *MouseController) toggleEnabled() {
 	} else {
 		mc.enabled = true
 		mc.setCursorEnabled()
+	}
+	mc.updateTrayIcon()
+}
+
+func (mc *MouseController) toggleLock() {
+	mc.mu.Lock()
+	defer mc.mu.Unlock()
+
+	if mc.locked {
+		mc.locked = false
+		mc.updateTrayIcon()
+		return
+	}
+
+	mc.locked = true
+	if mc.enabled {
+		mc.enabled = false
+		mc.reset()
+		mc.restoreCursor()
 	}
 	mc.updateTrayIcon()
 }

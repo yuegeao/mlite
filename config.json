@@ -17,6 +17,7 @@
     "fastModifier": "v",
     "screenSelect": "c",
     "toggleLeft": "h",
+    "toggleRight": "g",
     "clickAndQuit": "semicolon"
   },
   "speed": {

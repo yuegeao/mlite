@@ -1,10 +1,11 @@
 package main
 
 import (
-	"github.com/getlantern/systray"
 	"os"
 	"os/exec"
 	"path/filepath"
+
+	"github.com/getlantern/systray"
 )
 
 // 16x16 简单图标 (绿色圆点 - 启用状态)
@@ -72,21 +73,55 @@ var iconDisabled = []byte{
 }
 
 var mToggle *systray.MenuItem
+var mLock *systray.MenuItem
 var mQuit *systray.MenuItem
 var mOpenConfig *systray.MenuItem
-var mReload *systray.MenuItem      // 重启并加载配置
+var mReload *systray.MenuItem // 重启并加载配置
+
+func loadTrayIconsFromFile() {
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	exeDir := filepath.Dir(exe)
+
+	readIcon := func(relPath string) []byte {
+		paths := []string{
+			filepath.Join(exeDir, relPath),
+			relPath,
+			filepath.Base(relPath),
+		}
+		for _, p := range paths {
+			if data, err := os.ReadFile(p); err == nil && len(data) > 0 {
+				return data
+			}
+		}
+		return nil
+	}
+
+	if data := readIcon(filepath.Join("assets", "activated.ico")); data != nil {
+		iconEnabled = data
+	}
+	if data := readIcon(filepath.Join("assets", "unactivated.ico")); data != nil {
+		iconDisabled = data
+	}
+}
 
 func onSystrayReady() {
+	loadTrayIconsFromFile()
+
 	// 设置初始图标（灰色圆点表示禁用）
 	systray.SetIcon(iconDisabled)
 	systray.SetTitle("mlite")
 	systray.SetTooltip("mlite - 已禁用")
 
 	mToggle = systray.AddMenuItem("启用 (&E)", "切换启用/禁用")
+	mLock = systray.AddMenuItem("锁定", "锁定后激活热键无法启用")
 	mOpenConfig = systray.AddMenuItem("打开热键配置文件", "打开config.json")
 	mReload = systray.AddMenuItem("重启", "重新启动程序以加载最新config.json")
 	systray.AddSeparator()
 	mQuit = systray.AddMenuItem("退出 (&X)", "退出程序")
+	updateSystrayState()
 
 	go func() {
 		for {
@@ -94,7 +129,10 @@ func onSystrayReady() {
 			case <-mToggle.ClickedCh:
 				mouseController.toggleEnabled()
 				updateSystrayState()
-			case <-mOpenConfig.ClickedCh: 
+			case <-mLock.ClickedCh:
+				mouseController.toggleLock()
+				updateSystrayState()
+			case <-mOpenConfig.ClickedCh:
 				openConfigFile()
 			case <-mReload.ClickedCh: // 重启并加载配置
 				restartWithConfigReload()
@@ -135,6 +173,18 @@ func restartWithConfigReload() {
 }
 
 func updateSystrayState() {
+	if mouseController.locked {
+		systray.SetIcon(iconDisabled)
+		systray.SetTooltip("mlite - 已锁定")
+		mToggle.SetTitle("启用 (&E)")
+		mToggle.Disable()
+		mLock.SetTitle("解锁")
+		return
+	}
+
+	mToggle.Enable()
+	mLock.SetTitle("锁定")
+
 	if mouseController.enabled {
 		systray.SetIcon(iconEnabled)
 		systray.SetTooltip("mlite - 已启用")

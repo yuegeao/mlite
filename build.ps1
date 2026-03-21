@@ -3,6 +3,35 @@ param(
     [string]$ReleaseDir = "Release"
 )
 
+$root = (Get-Location).Path
+$assetsDir = Join-Path -Path $root -ChildPath "assets"
+
+# 从 assets/unactivated.ico 生成 exe 图标资源（rsrc.syso）
+$iconIco = Join-Path -Path $assetsDir -ChildPath "unactivated.ico"
+$rsrcSyso = Join-Path -Path $root -ChildPath "rsrc.syso"
+
+if (Test-Path $iconIco) {
+    $goPath = (go env GOPATH).Trim()
+    $rsrcExe = Join-Path -Path $goPath -ChildPath "bin\rsrc.exe"
+    if (-not (Test-Path $rsrcExe)) {
+        Write-Host "Installing rsrc ..."
+        go install github.com/akavel/rsrc@latest
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "Failed to install rsrc. exe icon resource will be skipped."
+        }
+    }
+
+    if (Test-Path $rsrcExe) {
+        Write-Host "Generating $rsrcSyso from $iconIco ..."
+        & $rsrcExe -ico $iconIco -o $rsrcSyso
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "Failed to generate $rsrcSyso. exe icon resource will be skipped."
+        }
+    }
+} else {
+    Write-Warning "$iconIco not found. exe icon resource will be skipped."
+}
+
 Write-Host "Building $OutExe..."
 go build -trimpath -ldflags '-s -w -H windowsgui' -o $OutExe
 if ($LASTEXITCODE -ne 0) {
@@ -34,7 +63,6 @@ if ($upxPath) {
 } else {
     Write-Warning "UPX not found in environment variables or PATH. Skipping compression."
 }
-$root = (Get-Location).Path
 $releasePath = Join-Path -Path $root -ChildPath $ReleaseDir
 
 if (Test-Path $releasePath) {
@@ -68,3 +96,15 @@ foreach ($d in $folders) {
 }
 
 Write-Host "Release prepared: $releasePath"
+
+# 清理主目录中由构建流程生成的文件
+$cleanupFiles = @(
+    $OutExe,
+    $rsrcSyso
+)
+
+foreach ($f in $cleanupFiles) {
+    if (Test-Path $f) {
+        Remove-Item -Path $f -Force
+    }
+}
