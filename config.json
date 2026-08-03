@@ -15,6 +15,7 @@
     "wheelRight": "period",
     "slowModifier": "lshift",
     "fastModifier": "v",
+    "speedCycle": "r",
     "screenSelect": "c",
     "toggleLeft": "h",
     "toggleRight": "g",
@@ -26,5 +27,6 @@
     "fastVelocity": 4000,
     "wheelSpeed": 1200
   },
+  "wrapAround": true,
   "curorStylePath": "./assets/Normal"
 }

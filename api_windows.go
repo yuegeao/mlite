@@ -2,6 +2,7 @@ package main
 
 import (
 	"syscall"
+	"unsafe"
 )
 
 var (
@@ -12,9 +13,10 @@ var (
 	procUnhookWindowsHookEx  = user32.NewProc("UnhookWindowsHookEx")
 	procGetCursorPos         = user32.NewProc("GetCursorPos")
 	procSetCursorPos         = user32.NewProc("SetCursorPos")
-	procMouseEvent           = user32.NewProc("mouse_event")
+	procSendInput            = user32.NewProc("SendInput")
 	procEnumDisplayMonitors  = user32.NewProc("EnumDisplayMonitors")
 	procGetMonitorInfo       = user32.NewProc("GetMonitorInfoW")
+	procGetSystemMetrics     = user32.NewProc("GetSystemMetrics")
 	procSetSystemCursor      = user32.NewProc("SetSystemCursor")
 	procCopyIcon             = user32.NewProc("CopyIcon")
 	procDestroyCursor        = user32.NewProc("DestroyCursor")
@@ -90,6 +92,10 @@ const (
 	MOUSEEVENTF_MIDDLEUP   = 0x0040
 	MOUSEEVENTF_WHEEL      = 0x0800
 	MOUSEEVENTF_HWHEEL     = 0x01000
+	MOUSEEVENTF_ABSOLUTE   = 0x8000
+
+	// SendInput 的 INPUT.type
+	INPUT_MOUSE = 0
 
 	// Cursor IDs
 	IDC_ARROW  = 32512
@@ -120,6 +126,12 @@ const (
 
 	// SystemParametersInfo
 	SPI_SETCURSORS = 0x0057
+
+	// GetSystemMetrics - 虚拟屏幕（所有显示器并集）
+	SM_XVIRTUALSCREEN  = 76
+	SM_YVIRTUALSCREEN  = 77
+	SM_CXVIRTUALSCREEN = 78
+	SM_CYVIRTUALSCREEN = 79
 )
 
 type POINT struct {
@@ -141,6 +153,22 @@ type KBDLLHOOKSTRUCT struct {
 	VkCode      uint32
 	ScanCode    uint32
 	Flags       uint32
+	Time        uint32
+	DwExtraInfo uintptr
+}
+
+// INPUT 用于 SendInput。Go 编译器会根据 MOUSEINPUT 的 uintptr 对齐自动填充：
+// x64 下 sizeof(INPUT)=40，x86 下=28，与 C 布局一致。
+type INPUT struct {
+	Type uint32
+	Mi   MOUSEINPUT
+}
+
+type MOUSEINPUT struct {
+	Dx          int32
+	Dy          int32
+	MouseData   uint32
+	DwFlags     uint32
 	Time        uint32
 	DwExtraInfo uintptr
 }
@@ -185,4 +213,14 @@ type WNDCLASSEX struct {
 	LpszMenuName  *uint16
 	LpszClassName *uint16
 	HIconSm       uintptr
+}
+
+// sendMouseInput 通过 SendInput 发送一次鼠标输入（替代已废弃的 mouse_event）。
+// mouseData 用于滚轮（MOUSEEVENTF_WHEEL / HWHEEL），其他事件传 0。
+func sendMouseInput(flags uint32, mouseData uint32) {
+	var input INPUT
+	input.Type = INPUT_MOUSE
+	input.Mi.DwFlags = flags
+	input.Mi.MouseData = mouseData
+	procSendInput.Call(1, uintptr(unsafe.Pointer(&input)), unsafe.Sizeof(input))
 }

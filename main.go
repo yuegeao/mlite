@@ -86,6 +86,9 @@ func main() {
 
 	mouseController = NewMouseController()
 
+	// 配置文件热重载（2 秒轮询，变化自动生效）
+	startConfigWatch(mouseController)
+
 	// 启动鼠标控制器
 	go mouseController.Start()
 

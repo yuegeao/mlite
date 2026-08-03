@@ -108,7 +108,7 @@ func onSystrayReady() {
 }
 
 // updateSystrayState 必须在托盘 goroutine 上调用。
-func updateSystrayState(enabled, locked bool) {
+func updateSystrayState(enabled, locked bool, speedLevel int) {
 	if locked {
 		systray.SetIcon(iconDisabled)
 		systray.SetTooltip("mlite - 已锁定")
@@ -121,9 +121,17 @@ func updateSystrayState(enabled, locked bool) {
 	mToggle.Enable()
 	mLock.SetTitle("锁定")
 
+	levelName := "中速"
+	switch speedLevel {
+	case 0:
+		levelName = "慢速"
+	case 2:
+		levelName = "快速"
+	}
+
 	if enabled {
 		systray.SetIcon(iconEnabled)
-		systray.SetTooltip("mlite - 已启用")
+		systray.SetTooltip("mlite - 已启用 (" + levelName + ")")
 		mToggle.SetTitle("禁用 (&D)")
 	} else {
 		systray.SetIcon(iconDisabled)

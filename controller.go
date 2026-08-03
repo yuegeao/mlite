@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"sync"
@@ -46,6 +47,12 @@ type MouseController struct {
 	fastVelocity   float64
 	wheelVelocity  float64
 
+	// 加速度：按住方向键时 currentVelocity 平滑逼近目标速度
+	currentVelocity float64
+	// 速度档位：0=慢速 1=中速 2=快速（默认中速）
+	speedLevel int
+	wrapAround bool // 屏幕边缘回绕
+
 	keys           map[uint32]keyBinding
 	cursorModified bool // 是否已经修改了系统光标（用于恢复）
 
@@ -84,8 +91,23 @@ func NewMouseController() *MouseController {
 		slowVelocity:   400,
 		fastVelocity:   4000,
 		wheelVelocity:  1200,
+		speedLevel:     1, // 默认中速
+		wrapAround:     true,
 		stopCh:         make(chan struct{}),
 	}
+
+	mc.applyConfig()
+	mc.enumMonitors()
+	return mc
+}
+
+// applyConfig 从 config 全局应用速度/回绕/键位配置并重建按键表。
+// 调用方需保证不会与其它 goroutine 对 keyXxx 全局的读取并发（内部用 mc.mu 保护）。
+func (mc *MouseController) applyConfig() {
+	mc.mu.Lock()
+	defer mc.mu.Unlock()
+
+	applyAllKeyConfig()
 
 	if config.Speed.NormalVelocity > 0 {
 		mc.normalVelocity = config.Speed.NormalVelocity
@@ -100,9 +122,12 @@ func NewMouseController() *MouseController {
 		mc.wheelVelocity = config.Speed.WheelSpeed
 	}
 
+	mc.wrapAround = true
+	if config.WrapAround != nil {
+		mc.wrapAround = *config.WrapAround
+	}
+
 	mc.keys = mc.buildKeyTable()
-	mc.enumMonitors()
-	return mc
 }
 
 // buildKeyTable 根据当前配置的键位构建按键动作表（表驱动）。
@@ -127,6 +152,13 @@ func (mc *MouseController) buildKeyTable() map[uint32]keyBinding {
 			func() bool { mc.fastMode = true; return true },
 			func() bool { mc.fastMode = false; return true })
 	}
+
+	// 速度档位循环：中速 → 快速 → 慢速 → 中速
+	bind(keySpeedCycle,
+		func() bool {
+			mc.cycleSpeed()
+			return true
+		}, nil)
 
 	// 移动
 	bind(keyUp,
@@ -240,18 +272,18 @@ func (mc *MouseController) setMousePos(x, y int32) {
 }
 
 func (mc *MouseController) mouseDown(flag uint32) {
-	procMouseEvent.Call(uintptr(flag), 0, 0, 0, 0)
+	sendMouseInput(flag, 0)
 }
 
 func (mc *MouseController) mouseUp(flag uint32) {
-	procMouseEvent.Call(uintptr(flag), 0, 0, 0, 0)
+	sendMouseInput(flag, 0)
 }
 
 func (mc *MouseController) mouseWheel(delta int32, horizontal bool) {
 	if horizontal {
-		procMouseEvent.Call(MOUSEEVENTF_HWHEEL, 0, 0, uintptr(delta), 0)
+		sendMouseInput(MOUSEEVENTF_HWHEEL, uint32(delta))
 	} else {
-		procMouseEvent.Call(MOUSEEVENTF_WHEEL, 0, 0, uintptr(delta), 0)
+		sendMouseInput(MOUSEEVENTF_WHEEL, uint32(delta))
 	}
 }
 
@@ -302,7 +334,20 @@ func (mc *MouseController) getEffectiveVelocity() float64 {
 	if mc.fastMode {
 		return mc.fastVelocity
 	}
-	return mc.normalVelocity
+	switch mc.speedLevel {
+	case 0:
+		return mc.slowVelocity
+	case 2:
+		return mc.fastVelocity
+	default:
+		return mc.normalVelocity
+	}
+}
+
+// cycleSpeed 在慢速/中速/快速三档间循环，并刷新托盘提示。
+func (mc *MouseController) cycleSpeed() {
+	mc.speedLevel = (mc.speedLevel + 1) % 3
+	mc.requestStateApply()
 }
 
 func (mc *MouseController) Start() {
@@ -334,21 +379,35 @@ func (mc *MouseController) update(delta float64) {
 		return
 	}
 
-	velocity := mc.getEffectiveVelocity()
+	// 目标速度：仅按住方向键时才有移动速度，否则为 0（用于平滑减速）
+	moving := mc.movingUp || mc.movingDown || mc.movingLeft || mc.movingRight
+	target := 0.0
+	if moving {
+		target = mc.getEffectiveVelocity()
+	}
+	// 平滑加速/减速（指数逼近；加速慢、减速快，手感更跟手）
+	tau := 0.12
+	if target < mc.currentVelocity {
+		tau = 0.06
+	}
+	mc.currentVelocity += (target - mc.currentVelocity) * (1 - math.Exp(-delta/tau))
+	if math.Abs(mc.currentVelocity) < 1 {
+		mc.currentVelocity = 0
+	}
+
 	velX := 0.0
 	velY := 0.0
-
 	if mc.movingUp {
-		velY = -velocity
+		velY = -mc.currentVelocity
 	}
 	if mc.movingDown {
-		velY = velocity
+		velY = mc.currentVelocity
 	}
 	if mc.movingLeft {
-		velX = -velocity
+		velX = -mc.currentVelocity
 	}
 	if mc.movingRight {
-		velX = velocity
+		velX = mc.currentVelocity
 	}
 
 	if velX != 0 && velY != 0 {
@@ -360,13 +419,13 @@ func (mc *MouseController) update(delta float64) {
 		x, y := mc.getMousePos()
 		newX := x + int32(velX*delta)
 		newY := y + int32(velY*delta)
+		if mc.wrapAround {
+			newX, newY = mc.wrapCoordinates(newX, newY)
+		}
 		mc.setMousePos(newX, newY)
 	}
 
-	wheelDelta := int32(mc.wheelVelocity * delta)
-	if mc.slowMode {
-		wheelDelta = int32(200 * delta)
-	}
+	wheelDelta := mc.wheelDeltaFor(delta)
 
 	if mc.wheelUp {
 		mc.mouseWheel(wheelDelta, false)
@@ -380,6 +439,56 @@ func (mc *MouseController) update(delta float64) {
 	if mc.wheelRight {
 		mc.mouseWheel(wheelDelta, true)
 	}
+}
+
+// wheelDeltaFor 根据当前模式计算单帧滚轮增量：
+// 慢速（Shift）→ 固定 200；快速（V/B）→ fastVelocity；默认 wheelVelocity。
+func (mc *MouseController) wheelDeltaFor(delta float64) int32 {
+	switch {
+	case mc.slowMode:
+		return int32(200 * delta)
+	case mc.fastMode:
+		return int32(mc.fastVelocity * delta)
+	default:
+		return int32(mc.wheelVelocity * delta)
+	}
+}
+
+// virtualScreenBounds 返回虚拟桌面（所有显示器的并集）的边界。
+func virtualScreenBounds() (left, top, width, height int32) {
+	x, _, _ := procGetSystemMetrics.Call(SM_XVIRTUALSCREEN)
+	left = int32(x)
+	y, _, _ := procGetSystemMetrics.Call(SM_YVIRTUALSCREEN)
+	top = int32(y)
+	w, _, _ := procGetSystemMetrics.Call(SM_CXVIRTUALSCREEN)
+	width = int32(w)
+	h, _, _ := procGetSystemMetrics.Call(SM_CYVIRTUALSCREEN)
+	height = int32(h)
+	return
+}
+
+// wrapRect 在给定矩形内做回绕（越界跳到对侧），供屏幕边缘回绕使用。
+func wrapRect(x, y, l, t, w, h int32) (int32, int32) {
+	if w <= 0 || h <= 0 {
+		return x, y
+	}
+	if x < l {
+		x = l + w - 1
+	} else if x >= l+w {
+		x = l
+	}
+	if y < t {
+		y = t + h - 1
+	} else if y >= t+h {
+		y = t
+	}
+	return x, y
+}
+
+// wrapCoordinates 把坐标回绕到虚拟屏幕范围内（屏幕边缘回绕）。
+func (mc *MouseController) wrapCoordinates(x, y int32) (int32, int32) {
+	l, t, w, h := virtualScreenBounds()
+	return wrapRect(x, y, l, t, w, h)
 }
 
 func (mc *MouseController) HandleKeyDown(vkCode uint32) bool {
@@ -469,6 +578,7 @@ func (mc *MouseController) reset() {
 	mc.altPressed = false
 	mc.ctrlPressed = false
 	mc.winPressed = false
+	mc.currentVelocity = 0
 	if mc.leftToggled {
 		mc.mouseUp(MOUSEEVENTF_LEFTUP)
 		mc.leftToggled = false
@@ -560,6 +670,7 @@ func (mc *MouseController) applyState() {
 	enabled := mc.enabled
 	locked := mc.locked
 	modified := mc.cursorModified
+	level := mc.speedLevel
 	mc.mu.Unlock()
 
 	switch {
@@ -570,7 +681,7 @@ func (mc *MouseController) applyState() {
 	case enabled:
 		mc.setCursorEnabled()
 	}
-	updateSystrayState(enabled, locked)
+	updateSystrayState(enabled, locked, level)
 }
 
 func (mc *MouseController) toggleEnabled() {

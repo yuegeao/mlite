@@ -5,12 +5,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 type Config struct {
 	Keys           KeyConfig   `json:"keys"`
 	Speed          SpeedConfig `json:"speed"`
 	CurorStylePath string      `json:"curorStylePath"`
+	WrapAround     *bool       `json:"wrapAround"` // 屏幕边缘回绕，默认开启；false 时禁用
 }
 
 type KeyConfig struct {
@@ -29,6 +31,7 @@ type KeyConfig struct {
 	WheelRight   string `json:"wheelRight"`
 	SlowModifier string `json:"slowModifier"`
 	FastModifier string `json:"fastModifier"`
+	SpeedCycle   string `json:"speedCycle"`
 	ScreenSelect string `json:"screenSelect"`
 	ToggleLeft   string `json:"toggleLeft"`
 	ToggleRight  string `json:"toggleRight"`
@@ -95,38 +98,54 @@ var (
 	keyWheelRight   uint32 = 0xBE // .
 	keySlowModifier uint32 = 0xA0 // LShift
 	keyFastModifier uint32 = 0x56 // V
+	keySpeedCycle   uint32 = 0x52 // R
 	keyScreenSelect uint32 = 0x43 // C
 	keyToggleLeft   uint32 = 0x48 // H
 	keyToggleRight  uint32 = 0x47 // G
 	keyClickAndQuit uint32 = 0xBA // ;
 )
 
-func loadConfig() {
+var configPath string
+
+// findConfigPath 返回配置文件的路径，找不到返回空串。
+func findConfigPath() string {
+	if configPath != "" {
+		return configPath
+	}
 	paths := []string{
 		"config.json",
 		filepath.Join(filepath.Dir(os.Args[0]), "config.json"),
 	}
-
-	var data []byte
-	var err error
 	for _, p := range paths {
-		data, err = os.ReadFile(p)
-		if err == nil {
-			break
+		if _, err := os.Stat(p); err == nil {
+			configPath = p
+			return configPath
 		}
 	}
+	return ""
+}
 
-	if err != nil {
+func loadConfig() {
+	p := findConfigPath()
+	if p == "" {
 		logger.Println("warning: 未找到 config.json，使用默认配置")
 		return
 	}
-
+	data, err := os.ReadFile(p)
+	if err != nil {
+		logger.Printf("warning: 读取 config.json 失败: %v", err)
+		return
+	}
 	if err := json.Unmarshal(data, &config); err != nil {
 		logger.Printf("warning: config.json 解析失败: %v，使用默认配置", err)
 		return
 	}
 	logger.Println("已加载 config.json")
+}
 
+// applyAllKeyConfig 把配置的键位映射到全局键码。
+// 必须在 mc.mu 下调用（见 MouseController.applyConfig），保证与钩子回调的读取同步。
+func applyAllKeyConfig() {
 	applyKeyConfig(config.Keys.Enable, &keyEnable)
 	applyKeyConfig(config.Keys.Quit, &keyQuit)
 	applyKeyConfig(config.Keys.Up, &keyUp)
@@ -142,10 +161,61 @@ func loadConfig() {
 	applyKeyConfig(config.Keys.WheelRight, &keyWheelRight)
 	applyKeyConfig(config.Keys.SlowModifier, &keySlowModifier)
 	applyKeyConfig(config.Keys.FastModifier, &keyFastModifier)
+	applyKeyConfig(config.Keys.SpeedCycle, &keySpeedCycle)
 	applyKeyConfig(config.Keys.ScreenSelect, &keyScreenSelect)
 	applyKeyConfig(config.Keys.ToggleLeft, &keyToggleLeft)
 	applyKeyConfig(config.Keys.ToggleRight, &keyToggleRight)
 	applyKeyConfig(config.Keys.ClickAndQuit, &keyClickAndQuit)
+}
+
+// reloadConfig 重新读取配置并应用到控制器。必须在托盘 goroutine 上执行，
+// 避免 setCursorEnabled / applyConfig 对 config 全局的并发读写。
+func reloadConfig(mc *MouseController) {
+	p := findConfigPath()
+	if p == "" {
+		return
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		logger.Printf("error: 热重载读取配置失败: %v", err)
+		return
+	}
+	var c Config
+	if err := json.Unmarshal(data, &c); err != nil {
+		logger.Printf("error: 热重载配置解析失败: %v", err)
+		return
+	}
+	config = c
+	mc.applyConfig()
+	logger.Println("配置已热重载")
+}
+
+// startConfigWatch 轮询配置文件 mtime，变化时在托盘 goroutine 上热重载。
+func startConfigWatch(mc *MouseController) {
+	lastMod := time.Time{}
+	go func() {
+		ticker := time.NewTicker(2 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-mc.stopCh:
+				return
+			case <-ticker.C:
+				p := findConfigPath()
+				if p == "" {
+					continue
+				}
+				info, err := os.Stat(p)
+				if err != nil {
+					continue
+				}
+				if !lastMod.IsZero() && info.ModTime().After(lastMod) {
+					requestTray(func() { reloadConfig(mc) })
+				}
+				lastMod = info.ModTime()
+			}
+		}
+	}()
 }
 
 func applyKeyConfig(name string, vk *uint32) {
