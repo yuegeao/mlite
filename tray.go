@@ -21,6 +21,7 @@ var mToggle *systray.MenuItem
 var mLock *systray.MenuItem
 var mQuit *systray.MenuItem
 var mOpenConfig *systray.MenuItem
+var mAutoStart *systray.MenuItem
 var mReload *systray.MenuItem
 var mAbout *systray.MenuItem
 
@@ -74,6 +75,7 @@ func onSystrayReady() {
 	mToggle = systray.AddMenuItem("启用 (&E)", "切换启用/禁用")
 	mLock = systray.AddMenuItem("锁定", "锁定后激活热键无法启用")
 	mOpenConfig = systray.AddMenuItem("打开热键配置文件", "打开config.json")
+	mAutoStart = systray.AddMenuItemCheckbox("开机自启动", "登录 Windows 后自动运行", isAutoStartEnabled())
 	mReload = systray.AddMenuItem("重启", "重新启动程序以加载最新config.json")
 	systray.AddSeparator()
 	mAbout = systray.AddMenuItem("关于", "版本信息")
@@ -92,6 +94,8 @@ func onSystrayReady() {
 				mouseController.toggleLock()
 			case <-mOpenConfig.ClickedCh:
 				openConfigFile()
+			case <-mAutoStart.ClickedCh:
+				toggleAutoStart()
 			case <-mReload.ClickedCh:
 				restartWithConfigReload()
 			case <-mAbout.ClickedCh:

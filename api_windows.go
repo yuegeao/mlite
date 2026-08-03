@@ -27,6 +27,13 @@ var (
 	kernel32         = syscall.NewLazyDLL("kernel32.dll")
 	procCreateMutexW = kernel32.NewProc("CreateMutexW")
 	procCloseHandle  = kernel32.NewProc("CloseHandle")
+
+	advapi32             = syscall.NewLazyDLL("advapi32.dll")
+	procRegOpenKeyExW    = advapi32.NewProc("RegOpenKeyExW")
+	procRegSetValueExW   = advapi32.NewProc("RegSetValueExW")
+	procRegQueryValueExW = advapi32.NewProc("RegQueryValueExW")
+	procRegDeleteValueW  = advapi32.NewProc("RegDeleteValueW")
+	procRegCloseKey      = advapi32.NewProc("RegCloseKey")
 )
 
 const (
@@ -36,6 +43,13 @@ const (
 	MB_ICONWARNING  = 0x00000030
 	MB_ICONINFORMAT = 0x00000040
 	MB_TOPMOST      = 0x00040000
+
+	// 注册表（开机自启动）
+	HKEY_CURRENT_USER    = 0x80000001
+	KEY_QUERY_VALUE      = 0x0001
+	KEY_SET_VALUE        = 0x0002
+	REG_SZ               = 1
+	ERROR_FILE_NOT_FOUND = 2
 )
 
 const (
