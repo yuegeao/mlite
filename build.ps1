@@ -32,8 +32,18 @@ if (Test-Path $iconIco) {
     Write-Warning "$iconIco not found. exe icon resource will be skipped."
 }
 
-Write-Host "Building $OutExe..."
-go build -trimpath -ldflags '-s -w -H windowsgui' -o $OutExe
+# 注入版本号（优先使用 git describe 标签，否则 dev）
+$version = "dev"
+if (git rev-parse --is-inside-work-tree 2>$null) {
+    $desc = git describe --tags --always 2>$null
+    if ($desc) {
+        $version = $desc
+    }
+}
+$ldflags = "-s -w -H windowsgui -X main.version=$version"
+
+Write-Host "Building $OutExe (version=$version)..."
+go build -trimpath -ldflags $ldflags -o $OutExe
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Build failed"
     exit $LASTEXITCODE

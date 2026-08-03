@@ -5,20 +5,35 @@ import (
 )
 
 var (
-	user32                  = syscall.NewLazyDLL("user32.dll")
-	procSetWindowsHookEx    = user32.NewProc("SetWindowsHookExW")
-	procCallNextHookEx      = user32.NewProc("CallNextHookEx")
-	procSetProcessDPIAware  = user32.NewProc("SetProcessDPIAware")
-	procUnhookWindowsHookEx = user32.NewProc("UnhookWindowsHookEx")
-	procGetCursorPos        = user32.NewProc("GetCursorPos")
-	procSetCursorPos        = user32.NewProc("SetCursorPos")
-	procMouseEvent          = user32.NewProc("mouse_event")
-	procEnumDisplayMonitors = user32.NewProc("EnumDisplayMonitors")
-	procGetMonitorInfo      = user32.NewProc("GetMonitorInfoW")
+	user32                   = syscall.NewLazyDLL("user32.dll")
+	procSetWindowsHookEx     = user32.NewProc("SetWindowsHookExW")
+	procCallNextHookEx       = user32.NewProc("CallNextHookEx")
+	procSetProcessDPIAware   = user32.NewProc("SetProcessDPIAware")
+	procUnhookWindowsHookEx  = user32.NewProc("UnhookWindowsHookEx")
+	procGetCursorPos         = user32.NewProc("GetCursorPos")
+	procSetCursorPos         = user32.NewProc("SetCursorPos")
+	procMouseEvent           = user32.NewProc("mouse_event")
+	procEnumDisplayMonitors  = user32.NewProc("EnumDisplayMonitors")
+	procGetMonitorInfo       = user32.NewProc("GetMonitorInfoW")
 	procSetSystemCursor      = user32.NewProc("SetSystemCursor")
 	procCopyIcon             = user32.NewProc("CopyIcon")
+	procDestroyCursor        = user32.NewProc("DestroyCursor")
 	procLoadCursorFromFile   = user32.NewProc("LoadCursorFromFileW")
 	procSystemParametersInfo = user32.NewProc("SystemParametersInfoW")
+	procMessageBoxW          = user32.NewProc("MessageBoxW")
+
+	kernel32         = syscall.NewLazyDLL("kernel32.dll")
+	procCreateMutexW = kernel32.NewProc("CreateMutexW")
+	procCloseHandle  = kernel32.NewProc("CloseHandle")
+)
+
+const (
+	ERROR_ALREADY_EXISTS = 183
+
+	MB_OK           = 0x00000000
+	MB_ICONWARNING  = 0x00000030
+	MB_ICONINFORMAT = 0x00000040
+	MB_TOPMOST      = 0x00040000
 )
 
 const (

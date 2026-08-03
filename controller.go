@@ -9,6 +9,12 @@ import (
 	"unsafe"
 )
 
+// keyBinding 描述一个键按下/松开时的动作；down/up 返回 true 表示该键已被消费。
+type keyBinding struct {
+	down func() bool
+	up   func() bool
+}
+
 type MouseController struct {
 	mu sync.Mutex
 
@@ -40,13 +46,16 @@ type MouseController struct {
 	fastVelocity   float64
 	wheelVelocity  float64
 
+	keys           map[uint32]keyBinding
+	cursorModified bool // 是否已经修改了系统光标（用于恢复）
+
 	monitors []RECT
 	stopCh   chan struct{}
 }
 
 func isShortcutModifierKey(vkCode uint32) bool {
 	switch vkCode {
-	case VK_LALT, 0xA5, 0xA2, 0xA3, 0x5B, 0x5C:
+	case VK_LALT, VK_RALT, VK_LCONTROL, VK_RCONTROL, VK_LWIN, VK_RWIN:
 		return true
 	default:
 		return false
@@ -55,17 +64,13 @@ func isShortcutModifierKey(vkCode uint32) bool {
 
 func (mc *MouseController) updateShortcutModifier(vkCode uint32, down bool) {
 	switch vkCode {
-	case VK_LALT, 0xA5:
+	case VK_LALT, VK_RALT:
 		mc.altPressed = down
-	case 0xA2, 0xA3:
+	case VK_LCONTROL, VK_RCONTROL:
 		mc.ctrlPressed = down
-	case 0x5B, 0x5C:
+	case VK_LWIN, VK_RWIN:
 		mc.winPressed = down
 	}
-}
-
-func (mc *MouseController) isControllerModifier(vkCode uint32) bool {
-	return vkCode == keySlowModifier || vkCode == keyFastModifier
 }
 
 func (mc *MouseController) shouldPassThroughShortcut(vkCode uint32) bool {
@@ -95,8 +100,121 @@ func NewMouseController() *MouseController {
 		mc.wheelVelocity = config.Speed.WheelSpeed
 	}
 
+	mc.keys = mc.buildKeyTable()
 	mc.enumMonitors()
 	return mc
+}
+
+// buildKeyTable 根据当前配置的键位构建按键动作表（表驱动）。
+func (mc *MouseController) buildKeyTable() map[uint32]keyBinding {
+	t := make(map[uint32]keyBinding, 24)
+	bind := func(vk uint32, down, up func() bool) {
+		if vk != 0 {
+			t[vk] = keyBinding{down: down, up: up}
+		}
+	}
+
+	// 慢速 / 快速模式
+	bind(keySlowModifier,
+		func() bool { mc.slowMode = true; return true },
+		func() bool { mc.slowMode = false; return true })
+	bind(keyFastModifier,
+		func() bool { mc.fastMode = true; return true },
+		func() bool { mc.fastMode = false; return true })
+	// README 约定 V 或 B 均为快速模式
+	if keyFastModifier != VK_B {
+		bind(VK_B,
+			func() bool { mc.fastMode = true; return true },
+			func() bool { mc.fastMode = false; return true })
+	}
+
+	// 移动
+	bind(keyUp,
+		func() bool { mc.movingUp = true; return true },
+		func() bool { mc.movingUp = false; return true })
+	bind(keyDown,
+		func() bool { mc.movingDown = true; return true },
+		func() bool { mc.movingDown = false; return true })
+	bind(keyLeft,
+		func() bool { mc.movingLeft = true; return true },
+		func() bool { mc.movingLeft = false; return true })
+	bind(keyRight,
+		func() bool { mc.movingRight = true; return true },
+		func() bool { mc.movingRight = false; return true })
+
+	// 点击（按下/松开对应 down/up，支持拖拽）
+	bind(keyLeftClick,
+		func() bool { mc.mouseDown(MOUSEEVENTF_LEFTDOWN); return true },
+		func() bool { mc.mouseUp(MOUSEEVENTF_LEFTUP); return true })
+	bind(keyRightClick,
+		func() bool { mc.mouseDown(MOUSEEVENTF_RIGHTDOWN); return true },
+		func() bool { mc.mouseUp(MOUSEEVENTF_RIGHTUP); return true })
+	bind(keyMiddleClick,
+		func() bool { mc.mouseDown(MOUSEEVENTF_MIDDLEDOWN); return true },
+		func() bool { mc.mouseUp(MOUSEEVENTF_MIDDLEUP); return true })
+
+	// 按住切换
+	bind(keyToggleLeft,
+		func() bool {
+			if mc.leftToggled {
+				mc.mouseUp(MOUSEEVENTF_LEFTUP)
+				mc.leftToggled = false
+			} else {
+				mc.mouseDown(MOUSEEVENTF_LEFTDOWN)
+				mc.leftToggled = true
+			}
+			return true
+		}, nil)
+	bind(keyToggleRight,
+		func() bool {
+			if mc.rightToggled {
+				mc.mouseUp(MOUSEEVENTF_RIGHTUP)
+				mc.rightToggled = false
+			} else {
+				mc.mouseDown(MOUSEEVENTF_RIGHTDOWN)
+				mc.rightToggled = true
+			}
+			return true
+		}, nil)
+
+	// 滚轮
+	bind(keyWheelUp,
+		func() bool { mc.wheelUp = true; return true },
+		func() bool { mc.wheelUp = false; return true })
+	bind(keyWheelDown,
+		func() bool { mc.wheelDown = true; return true },
+		func() bool { mc.wheelDown = false; return true })
+	bind(keyWheelLeft,
+		func() bool { mc.wheelLeft = true; return true },
+		func() bool { mc.wheelLeft = false; return true })
+	bind(keyWheelRight,
+		func() bool { mc.wheelRight = true; return true },
+		func() bool { mc.wheelRight = false; return true })
+
+	// 禁用鼠标控制（README：Q 或 P）
+	disableFn := func() bool {
+		mc.enabled = false
+		mc.reset()
+		mc.requestStateApply()
+		return true
+	}
+	bind(keyQuit, disableFn, nil)
+	if keyQuit != VK_P {
+		bind(VK_P, disableFn, nil)
+	}
+
+	// 左键点击并退出
+	bind(keyClickAndQuit,
+		func() bool {
+			mc.mouseDown(MOUSEEVENTF_LEFTDOWN)
+			mc.mouseUp(MOUSEEVENTF_LEFTUP)
+			mc.enabled = false
+			mc.reset()
+			mc.requestStateApply()
+			return true
+		}, nil)
+
+	return t
 }
 
 func (mc *MouseController) enumMonitors() {
@@ -158,6 +276,7 @@ func (mc *MouseController) moveToMonitor(index int) {
 }
 
 func (mc *MouseController) nextMonitor() {
+	mc.enumMonitors() // 支持显示器热插拔后即时刷新
 	if len(mc.monitors) <= 1 {
 		return
 	}
@@ -167,6 +286,7 @@ func (mc *MouseController) nextMonitor() {
 }
 
 func (mc *MouseController) prevMonitor() {
+	mc.enumMonitors() // 支持显示器热插拔后即时刷新
 	if len(mc.monitors) <= 1 {
 		return
 	}
@@ -189,12 +309,19 @@ func (mc *MouseController) Start() {
 	ticker := time.NewTicker(16 * time.Millisecond)
 	defer ticker.Stop()
 
+	last := time.Now()
 	for {
 		select {
 		case <-mc.stopCh:
 			return
-		case <-ticker.C:
-			mc.update(0.016)
+		case now := <-ticker.C:
+			delta := now.Sub(last).Seconds()
+			last = now
+			// 系统休眠/卡顿后可能出现大的间隔，限制最大步长防止光标跳变
+			if delta > 0.05 {
+				delta = 0.05
+			}
+			mc.update(delta)
 		}
 	}
 }
@@ -266,16 +393,12 @@ func (mc *MouseController) HandleKeyDown(vkCode uint32) bool {
 	}
 
 	if mc.altPressed && (vkCode == keyEnable || vkCode == VK_CAPSLOCK) {
+		mc.enabled = !mc.enabled
 		if !mc.enabled {
-			mc.enabled = true
-			mc.setCursorEnabled()
-			mc.updateTrayIcon()
-		} else {
-			mc.enabled = false
 			mc.reset()
-			mc.restoreCursor()
-			mc.updateTrayIcon()
 		}
+		// 光标/托盘等重活在后台线程异步应用，避免阻塞键盘钩子回调
+		mc.requestStateApply()
 		return true
 	}
 
@@ -287,119 +410,26 @@ func (mc *MouseController) HandleKeyDown(vkCode uint32) bool {
 		return false
 	}
 
-	if vkCode == keyQuit || vkCode == 0x50 {
-		mc.enabled = false
-		mc.reset()
-		mc.restoreCursor()
-		mc.updateTrayIcon()
-		return true
-	}
-
 	if vkCode == keyScreenSelect {
 		mc.screenSelectMode = !mc.screenSelectMode
+		if mc.screenSelectMode {
+			mc.enumMonitors() // 进入时刷新显示器列表（支持热插拔）
+		}
 		return true
 	}
 
 	if mc.screenSelectMode {
 		if vkCode == keyLeft {
 			mc.prevMonitor()
-			return true
-		}
-		if vkCode == keyRight {
+		} else if vkCode == keyRight {
 			mc.nextMonitor()
-			return true
 		}
 		return true
 	}
 
-	if vkCode == keySlowModifier {
-		mc.slowMode = true
-		return true
+	if b, ok := mc.keys[vkCode]; ok && b.down != nil {
+		return b.down()
 	}
-	if vkCode == keyFastModifier || vkCode == 0x42 {
-		mc.fastMode = true
-		return true
-	}
-
-	if vkCode == keyUp {
-		mc.movingUp = true
-		return true
-	}
-	if vkCode == keyDown {
-		mc.movingDown = true
-		return true
-	}
-	if vkCode == keyLeft {
-		mc.movingLeft = true
-		return true
-	}
-	if vkCode == keyRight {
-		mc.movingRight = true
-		return true
-	}
-
-	if vkCode == keyLeftClick {
-		mc.mouseDown(MOUSEEVENTF_LEFTDOWN)
-		return true
-	}
-	if vkCode == keyRightClick {
-		mc.mouseDown(MOUSEEVENTF_RIGHTDOWN)
-		return true
-	}
-	if vkCode == keyMiddleClick {
-		mc.mouseDown(MOUSEEVENTF_MIDDLEDOWN)
-		return true
-	}
-
-	if vkCode == keyClickAndQuit {
-		mc.mouseDown(MOUSEEVENTF_LEFTDOWN)
-		mc.mouseUp(MOUSEEVENTF_LEFTUP)
-		mc.enabled = false
-		mc.reset()
-		mc.restoreCursor()
-		mc.updateTrayIcon()
-		return true
-	}
-
-	if vkCode == keyToggleLeft {
-		if mc.leftToggled {
-			mc.mouseUp(MOUSEEVENTF_LEFTUP)
-			mc.leftToggled = false
-		} else {
-			mc.mouseDown(MOUSEEVENTF_LEFTDOWN)
-			mc.leftToggled = true
-		}
-		return true
-	}
-
-	if vkCode == keyToggleRight {
-		if mc.rightToggled {
-			mc.mouseUp(MOUSEEVENTF_RIGHTUP)
-			mc.rightToggled = false
-		} else {
-			mc.mouseDown(MOUSEEVENTF_RIGHTDOWN)
-			mc.rightToggled = true
-		}
-		return true
-	}
-
-	if vkCode == keyWheelUp {
-		mc.wheelUp = true
-		return true
-	}
-	if vkCode == keyWheelDown {
-		mc.wheelDown = true
-		return true
-	}
-	if vkCode == keyWheelLeft {
-		mc.wheelLeft = true
-		return true
-	}
-	if vkCode == keyWheelRight {
-		mc.wheelRight = true
-		return true
-	}
-
 	return false
 }
 
@@ -418,62 +448,9 @@ func (mc *MouseController) HandleKeyUp(vkCode uint32) bool {
 		return false
 	}
 
-	if vkCode == keySlowModifier {
-		mc.slowMode = false
-		return true
+	if b, ok := mc.keys[vkCode]; ok && b.up != nil {
+		return b.up()
 	}
-	if vkCode == keyFastModifier || vkCode == 0x42 {
-		mc.fastMode = false
-		return true
-	}
-
-	if vkCode == keyUp {
-		mc.movingUp = false
-		return true
-	}
-	if vkCode == keyDown {
-		mc.movingDown = false
-		return true
-	}
-	if vkCode == keyLeft {
-		mc.movingLeft = false
-		return true
-	}
-	if vkCode == keyRight {
-		mc.movingRight = false
-		return true
-	}
-
-	if vkCode == keyLeftClick {
-		mc.mouseUp(MOUSEEVENTF_LEFTUP)
-		return true
-	}
-	if vkCode == keyRightClick {
-		mc.mouseUp(MOUSEEVENTF_RIGHTUP)
-		return true
-	}
-	if vkCode == keyMiddleClick {
-		mc.mouseUp(MOUSEEVENTF_MIDDLEUP)
-		return true
-	}
-
-	if vkCode == keyWheelUp {
-		mc.wheelUp = false
-		return true
-	}
-	if vkCode == keyWheelDown {
-		mc.wheelDown = false
-		return true
-	}
-	if vkCode == keyWheelLeft {
-		mc.wheelLeft = false
-		return true
-	}
-	if vkCode == keyWheelRight {
-		mc.wheelRight = false
-		return true
-	}
-
 	return false
 }
 
@@ -541,56 +518,84 @@ func (mc *MouseController) setCursorEnabled() {
 				if copied != 0 {
 					procSetSystemCursor.Call(copied, target)
 				}
+				// SetSystemCursor 会销毁传入的副本(copied)，但 LoadCursorFromFile
+				// 返回的原始句柄需要自行销毁，否则每次启用都会泄漏 GDI 句柄
+				procDestroyCursor.Call(hcur)
 			}
 		}
 	}
+
+	mc.mu.Lock()
+	mc.cursorModified = true
+	mc.mu.Unlock()
 }
 
 func (mc *MouseController) restoreCursor() {
 	procSystemParametersInfo.Call(SPI_SETCURSORS, 0, 0, 0)
+	mc.mu.Lock()
+	mc.cursorModified = false
+	mc.mu.Unlock()
 }
 
 func (mc *MouseController) cleanup() {
-	mc.restoreCursor()
-	mc.removeTrayIcon()
+	mc.mu.Lock()
+	modified := mc.cursorModified
+	mc.mu.Unlock()
+	if modified {
+		mc.restoreCursor()
+	}
 	mc.Stop()
+}
+
+// requestStateApply 将“应用当前状态（光标+托盘）”投递到托盘 goroutine 执行，
+// 使键盘钩子回调能够立即返回，避免阻塞系统输入。
+func (mc *MouseController) requestStateApply() {
+	requestTray(mc.applyState)
+}
+
+// applyState 必须在托盘 goroutine 上执行（保证 systray API 线程安全），
+// 读取当前状态并同步系统光标与托盘图标。
+func (mc *MouseController) applyState() {
+	mc.mu.Lock()
+	enabled := mc.enabled
+	locked := mc.locked
+	modified := mc.cursorModified
+	mc.mu.Unlock()
+
+	switch {
+	case locked, !enabled:
+		if modified {
+			mc.restoreCursor()
+		}
+	case enabled:
+		mc.setCursorEnabled()
+	}
+	updateSystrayState(enabled, locked)
 }
 
 func (mc *MouseController) toggleEnabled() {
 	mc.mu.Lock()
-	defer mc.mu.Unlock()
-
-	if mc.locked {
-		mc.updateTrayIcon()
-		return
+	if !mc.locked {
+		mc.enabled = !mc.enabled
+		if !mc.enabled {
+			mc.reset()
+		}
 	}
-
-	if mc.enabled {
-		mc.enabled = false
-		mc.reset()
-		mc.restoreCursor()
-	} else {
-		mc.enabled = true
-		mc.setCursorEnabled()
-	}
-	mc.updateTrayIcon()
+	mc.mu.Unlock()
+	mc.applyState() // 由菜单点击回调调用，已位于托盘 goroutine
 }
 
 func (mc *MouseController) toggleLock() {
 	mc.mu.Lock()
-	defer mc.mu.Unlock()
-
 	if mc.locked {
 		mc.locked = false
-		mc.updateTrayIcon()
-		return
+	} else {
+		mc.locked = true
+		if mc.enabled {
+			mc.enabled = false
+			mc.reset()
+		}
 	}
-
-	mc.locked = true
-	if mc.enabled {
-		mc.enabled = false
-		mc.reset()
-		mc.restoreCursor()
-	}
-	mc.updateTrayIcon()
+	mc.mu.Unlock()
+	mc.applyState()
 }

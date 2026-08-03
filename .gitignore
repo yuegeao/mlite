@@ -1,5 +1,6 @@
-Release
-image
+Release/
+image/
 *.exe
 *.zip
-*.ps1
+rsrc.syso
+*.log

@@ -9,9 +9,12 @@ import (
 	"github.com/getlantern/systray"
 )
 
-// ...existing code...
+// version 由 build.ps1 通过 -ldflags "-X main.version=..." 注入
+var version = "dev"
+
 var mouseController *MouseController
 var keyboardHook uintptr
+var singleInstanceMutex uintptr
 
 // 内部处理：接收已转换的指针，避免在处理逻辑中做 uintptr->unsafe.Pointer 的转换
 func keyboardProcInternal(nCode int, wParam uintptr, lParam unsafe.Pointer) uintptr {
@@ -34,7 +37,48 @@ func keyboardProcInternal(nCode int, wParam uintptr, lParam unsafe.Pointer) uint
 	return ret
 }
 
+// acquireSingleInstance 通过命名互斥体保证单实例，已运行时返回 false。
+func acquireSingleInstance() bool {
+	name, _ := syscall.UTF16PtrFromString("Local\\mlite_single_instance")
+	h, _, err := procCreateMutexW.Call(0, 0, uintptr(unsafe.Pointer(name)))
+	if h == 0 {
+		logger.Println("warning: 无法创建单实例互斥体，继续启动")
+		return true
+	}
+	if err == syscall.Errno(ERROR_ALREADY_EXISTS) {
+		procCloseHandle.Call(h)
+		return false
+	}
+	singleInstanceMutex = h
+	return true
+}
+
+func releaseSingleInstance() {
+	if singleInstanceMutex != 0 {
+		procCloseHandle.Call(singleInstanceMutex)
+		singleInstanceMutex = 0
+	}
+}
+
+func notifyAlreadyRunning() {
+	title, _ := syscall.UTF16PtrFromString("mlite")
+	msg, _ := syscall.UTF16PtrFromString("mlite 已经在运行中。\n请查看系统托盘图标。")
+	procMessageBoxW.Call(0,
+		uintptr(unsafe.Pointer(msg)),
+		uintptr(unsafe.Pointer(title)),
+		MB_OK|MB_ICONWARNING|MB_TOPMOST)
+}
+
 func main() {
+	initLogging()
+	logger.Printf("mlite %s 启动", version)
+
+	if !acquireSingleInstance() {
+		notifyAlreadyRunning()
+		return
+	}
+	defer releaseSingleInstance()
+
 	if procSetProcessDPIAware != nil {
 		procSetProcessDPIAware.Call()
 	}
@@ -50,12 +94,12 @@ func main() {
 		return keyboardProcInternal(nCode, wParam, lParam)
 	})
 
-	var err error
-	keyboardHook, _, err = procSetWindowsHookEx.Call(WH_KEYBOARD_LL, hookProc, 0, 0)
+	keyboardHook, _, _ = procSetWindowsHookEx.Call(WH_KEYBOARD_LL, hookProc, 0, 0)
 	if keyboardHook == 0 {
-		_ = err
+		logger.Println("error: 键盘钩子安装失败")
 		return
 	}
+	logger.Println("键盘钩子已安装")
 
 	// 处理系统信号
 	sigCh := make(chan os.Signal, 1)

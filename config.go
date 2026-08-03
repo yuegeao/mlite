@@ -64,12 +64,22 @@ var keyNameToVK = map[string]uint32{
 	"f7": 0x76, "f8": 0x77, "f9": 0x78, "f10": 0x79, "f11": 0x7A, "f12": 0x7B,
 }
 
-// 默认键位（保留可在其他文件直接使用）
-var (
+// 常用虚拟键码常量
+const (
 	VK_LALT     uint32 = 0xA4
+	VK_RALT     uint32 = 0xA5
 	VK_LSHIFT   uint32 = 0xA0
+	VK_LCONTROL uint32 = 0xA2
+	VK_RCONTROL uint32 = 0xA3
+	VK_LWIN     uint32 = 0x5B
+	VK_RWIN     uint32 = 0x5C
 	VK_CAPSLOCK uint32 = 0x14
+	VK_P        uint32 = 0x50
+	VK_B        uint32 = 0x42
+)
 
+// 默认键位（可在其他文件直接使用）
+var (
 	keyEnable       uint32 = 0x45 // E
 	keyQuit         uint32 = 0x51 // Q
 	keyUp           uint32 = 0x49 // I
@@ -78,10 +88,10 @@ var (
 	keyRight        uint32 = 0x4C // L
 	keyLeftClick    uint32 = 0x46 // F
 	keyRightClick   uint32 = 0x44 // D
-	keyMiddleClick  uint32 = 0xA1 // RShift
-	keyWheelUp      uint32 = 0xBC // ,
-	keyWheelDown    uint32 = 0x4E // N
-	keyWheelLeft    uint32 = 0x55 // U
+	keyMiddleClick  uint32 = 0x54 // T
+	keyWheelUp      uint32 = 0x4D // M
+	keyWheelDown    uint32 = 0xBC // ,
+	keyWheelLeft    uint32 = 0x4E // N
 	keyWheelRight   uint32 = 0xBE // .
 	keySlowModifier uint32 = 0xA0 // LShift
 	keyFastModifier uint32 = 0x56 // V
@@ -107,12 +117,15 @@ func loadConfig() {
 	}
 
 	if err != nil {
+		logger.Println("warning: 未找到 config.json，使用默认配置")
 		return
 	}
 
 	if err := json.Unmarshal(data, &config); err != nil {
+		logger.Printf("warning: config.json 解析失败: %v，使用默认配置", err)
 		return
 	}
+	logger.Println("已加载 config.json")
 
 	applyKeyConfig(config.Keys.Enable, &keyEnable)
 	applyKeyConfig(config.Keys.Quit, &keyQuit)
