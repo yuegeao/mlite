@@ -1,9 +1,0 @@
-新增加速度曲线、速度档位、屏幕回绕、配置热重载，并改用 SendInput
-
-- 加速度曲线：按住方向键速度平滑提升/松开平滑减速（指数逼近）
-- 速度档位：R 键循环 慢速/中速/快速，托盘 tooltip 显示当前档位
-- 屏幕边缘回绕：光标到达屏幕边缘自动跳转对侧（config.wrapAround 可关）
-- 配置热重载：轮询 config.json mtime，变化自动生效无需重启
-- SendInput 替换已废弃的 mouse_event（新增 INPUT/MOUSEINPUT 结构体与尺寸测试）
-- 修复：按住 V/B 快速模式现在会加速滚轮（wheelDeltaFor 三分支）
-- 相应更新 README、config.json 与单元测试
